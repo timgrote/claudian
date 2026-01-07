@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import type { App } from 'obsidian';
 import { Notice, PluginSettingTab, Setting } from 'obsidian';
 
+import { parsePermissionString } from '../../core/security';
 import { getCliPlatformKey, getCurrentPlatformKey } from '../../core/types';
 import { DEFAULT_CLAUDE_MODELS } from '../../core/types/models';
 import type ClaudianPlugin from '../../main';
@@ -389,35 +390,33 @@ export class ClaudianSettingTab extends PluginSettingTab {
       cls: 'setting-item-description',
     });
 
-    const permissions = this.plugin.settings.permissions;
+    const allowedPermissions = this.plugin.settings.permissions.allow;
 
-    if (permissions.length === 0) {
+    if (allowedPermissions.length === 0) {
       const emptyEl = containerEl.createDiv({ cls: 'claudian-approved-empty' });
       emptyEl.setText('No approved actions yet. When you click "Always Allow" in the approval dialog, actions will appear here.');
     } else {
       const listEl = containerEl.createDiv({ cls: 'claudian-approved-list' });
 
-      for (const action of permissions) {
+      for (const permString of allowedPermissions) {
+        const parsed = parsePermissionString(permString);
         const itemEl = listEl.createDiv({ cls: 'claudian-approved-item' });
 
         const infoEl = itemEl.createDiv({ cls: 'claudian-approved-item-info' });
 
         const toolEl = infoEl.createSpan({ cls: 'claudian-approved-item-tool' });
-        toolEl.setText(action.toolName);
+        toolEl.setText(parsed?.toolName ?? permString);
 
         const patternEl = infoEl.createDiv({ cls: 'claudian-approved-item-pattern' });
-        patternEl.setText(action.pattern);
-
-        const dateEl = infoEl.createSpan({ cls: 'claudian-approved-item-date' });
-        dateEl.setText(new Date(action.approvedAt).toLocaleDateString());
+        patternEl.setText(parsed?.pattern ?? '');
 
         const removeBtn = itemEl.createEl('button', {
           text: 'Remove',
           cls: 'claudian-approved-remove-btn',
         });
         removeBtn.addEventListener('click', async () => {
-          this.plugin.settings.permissions =
-            this.plugin.settings.permissions.filter((a) => a !== action);
+          this.plugin.settings.permissions.allow =
+            this.plugin.settings.permissions.allow.filter((p) => p !== permString);
           await this.plugin.saveSettings();
           this.display(); // Refresh
         });
@@ -432,7 +431,7 @@ export class ClaudianSettingTab extends PluginSettingTab {
             .setButtonText('Clear all')
             .setWarning()
             .onClick(async () => {
-              this.plugin.settings.permissions = [];
+              this.plugin.settings.permissions.allow = [];
               await this.plugin.saveSettings();
               this.display(); // Refresh
             })

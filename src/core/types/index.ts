@@ -48,13 +48,16 @@ export {
   getCurrentPlatformKey,
   getDefaultBlockedCommands,
   getDefaultCliPaths,
+  getDefaultPermissions,
   type InstructionRefineResult,
   type KeyboardNavigationSettings,
+  type LegacyPermission,
   type NonPlanPermissionMode,
-  type Permission,
   type PermissionMode,
+  type PermissionsObject,
   type PlatformBlockedCommands,
   type PlatformCliPaths,
+  type SessionPermission,
   type SlashCommand,
 } from './settings';
 

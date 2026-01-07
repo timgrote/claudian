@@ -53,7 +53,6 @@ import type {
   ChatMessage,
   ClaudeModel,
   ImageAttachment,
-  Permission,
   PermissionMode,
   StreamChunk,
   ToolDiffData,
@@ -588,9 +587,12 @@ export class ClaudianService {
     );
 
     // Set up persistence callback for permanent approvals
-    this.approvalManager.setPersistCallback(async (action: Permission) => {
-      this.plugin.settings.permissions.push(action);
-      await this.plugin.saveSettings();
+    // Permission string is in Claude Code format: "ToolName(pattern)"
+    this.approvalManager.setPersistCallback(async (permissionString: string) => {
+      if (!this.plugin.settings.permissions.allow.includes(permissionString)) {
+        this.plugin.settings.permissions.allow.push(permissionString);
+        await this.plugin.saveSettings();
+      }
     });
   }
 

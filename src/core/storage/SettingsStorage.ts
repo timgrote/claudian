@@ -8,8 +8,8 @@
  * Machine-specific state (lastEnvHash, model tracking) stays in Obsidian's data.json.
  */
 
-import type { ClaudianSettings, PlatformBlockedCommands, PlatformCliPaths } from '../types';
-import { DEFAULT_SETTINGS, getDefaultBlockedCommands, getDefaultCliPaths } from '../types';
+import type { ClaudianSettings, LegacyPermission, PermissionsObject, PlatformBlockedCommands, PlatformCliPaths } from '../types';
+import { DEFAULT_SETTINGS, getDefaultBlockedCommands, getDefaultCliPaths, getDefaultPermissions } from '../types';
 import type { VaultFileAdapter } from './VaultFileAdapter';
 
 /** Fields that are machine-specific state or loaded separately. */
@@ -72,6 +72,53 @@ function normalizeCliPaths(value: unknown): PlatformCliPaths {
   };
 }
 
+/**
+ * Normalize permissions to Claude Code CLI-compatible format.
+ * Handles migration from old array format to new object format.
+ * @see https://github.com/YishenTu/claudian/issues/48
+ */
+function normalizePermissions(value: unknown): PermissionsObject {
+  const defaults = getDefaultPermissions();
+
+  if (!value) {
+    return defaults;
+  }
+
+  // Migration: convert old array format to new object format
+  // Old format: [{ toolName, pattern, approvedAt, scope }, ...]
+  // New format: { allow: ["ToolName(pattern)"], deny: [], ask: [] }
+  if (Array.isArray(value)) {
+    const allow = value
+      .filter((item): item is LegacyPermission =>
+        item &&
+        typeof item === 'object' &&
+        typeof item.toolName === 'string' &&
+        typeof item.pattern === 'string' &&
+        item.scope === 'always'
+      )
+      .map((item) => `${item.toolName}(${item.pattern})`);
+    return { allow, deny: [], ask: [] };
+  }
+
+  // Validate object format (Claude Code CLI schema)
+  if (typeof value === 'object' && value !== null) {
+    const candidate = value as Record<string, unknown>;
+    return {
+      allow: Array.isArray(candidate.allow)
+        ? candidate.allow.filter((s): s is string => typeof s === 'string')
+        : [],
+      deny: Array.isArray(candidate.deny)
+        ? candidate.deny.filter((s): s is string => typeof s === 'string')
+        : [],
+      ask: Array.isArray(candidate.ask)
+        ? candidate.ask.filter((s): s is string => typeof s === 'string')
+        : [],
+    };
+  }
+
+  return defaults;
+}
+
 export class SettingsStorage {
   constructor(private adapter: VaultFileAdapter) {}
 
@@ -86,6 +133,7 @@ export class SettingsStorage {
       const stored = JSON.parse(content) as Record<string, unknown>;
       const blockedCommands = normalizeBlockedCommands(stored.blockedCommands);
       const cliPaths = normalizeCliPaths(stored.claudeCliPaths);
+      const permissions = normalizePermissions(stored.permissions);
       const legacyCliPath = typeof stored.claudeCliPath === 'string' ? stored.claudeCliPath : '';
 
       return {
@@ -94,6 +142,7 @@ export class SettingsStorage {
         blockedCommands,
         claudeCliPath: legacyCliPath,
         claudeCliPaths: cliPaths,
+        permissions,
       } as StoredSettings;
     } catch (error) {
       console.error('[Claudian] Failed to load settings:', error);

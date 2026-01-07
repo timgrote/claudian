@@ -4,9 +4,11 @@
 
 export {
   ApprovalManager,
+  formatPermissionString,
   getActionDescription,
   getActionPattern,
   matchesPattern,
+  parsePermissionString,
   type PersistApprovalCallback,
 } from './ApprovalManager';
 export {

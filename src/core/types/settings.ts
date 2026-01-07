@@ -133,12 +133,41 @@ export function getDefaultCliPaths(): PlatformCliPaths {
 export type PermissionMode = 'yolo' | 'normal' | 'plan';
 export type NonPlanPermissionMode = Exclude<PermissionMode, 'plan'>;
 
-/** Permanently approved tool permission (like Claude Code). */
-export interface Permission {
+/**
+ * Permissions object matching Claude Code CLI schema.
+ * Format: "ToolName(pattern)" strings in each array.
+ * @see https://github.com/YishenTu/claudian/issues/48
+ */
+export interface PermissionsObject {
+  allow: string[];
+  deny: string[];
+  ask: string[];
+}
+
+/** Get default empty permissions object. */
+export function getDefaultPermissions(): PermissionsObject {
+  return { allow: [], deny: [], ask: [] };
+}
+
+/**
+ * Legacy permission format (pre-migration).
+ * @deprecated Use PermissionsObject instead.
+ */
+export interface LegacyPermission {
   toolName: string;
   pattern: string;
   approvedAt: number;
   scope: 'session' | 'always';
+}
+
+/**
+ * Session-scoped permission (in-memory only, not persisted).
+ * Used by ApprovalManager for temporary approvals.
+ */
+export interface SessionPermission {
+  toolName: string;
+  pattern: string;
+  approvedAt: number;
 }
 
 /** Saved environment variable configuration. */
@@ -181,7 +210,7 @@ export interface ClaudianSettings {
   thinkingBudget: ThinkingBudget;
   permissionMode: PermissionMode;
   lastNonPlanPermissionMode?: NonPlanPermissionMode;
-  permissions: Permission[];
+  permissions: PermissionsObject;
   excludedTags: string[];
   mediaFolder: string;
   environmentVariables: string;
@@ -209,7 +238,7 @@ export const DEFAULT_SETTINGS: ClaudianSettings = {
   thinkingBudget: 'off',
   permissionMode: 'yolo',
   lastNonPlanPermissionMode: 'yolo',
-  permissions: [],
+  permissions: getDefaultPermissions(),
   excludedTags: [],
   mediaFolder: '',
   environmentVariables: '',

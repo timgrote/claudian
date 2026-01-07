@@ -14,10 +14,13 @@ import {
   TOOL_READ,
   TOOL_WRITE,
 } from '../tools/toolNames';
-import type { Permission } from '../types';
+import type { PermissionsObject, SessionPermission } from '../types';
 
-/** Callback to persist approved actions to settings. */
-export type PersistApprovalCallback = (action: Permission) => Promise<void>;
+/**
+ * Callback to persist a new permanent approval to settings.
+ * The permission string is in Claude Code format: "ToolName(pattern)"
+ */
+export type PersistApprovalCallback = (permissionString: string) => Promise<void>;
 
 /**
  * Generate a pattern from tool input for matching.
@@ -122,15 +125,33 @@ function isPathPrefixMatch(actionPath: string, approvedPath: string): boolean {
 }
 
 /**
+ * Parse a Claude Code permission string into tool name and pattern.
+ * Format: "ToolName(pattern)" -> { toolName: "ToolName", pattern: "pattern" }
+ */
+export function parsePermissionString(permString: string): { toolName: string; pattern: string } | null {
+  const match = permString.match(/^([^(]+)\((.+)\)$/);
+  if (!match) return null;
+  return { toolName: match[1], pattern: match[2] };
+}
+
+/**
+ * Format a tool name and pattern into Claude Code permission string.
+ * Format: { toolName: "ToolName", pattern: "pattern" } -> "ToolName(pattern)"
+ */
+export function formatPermissionString(toolName: string, pattern: string): string {
+  return `${toolName}(${pattern})`;
+}
+
+/**
  * Manages approved actions for Safe mode permission handling.
  */
 export class ApprovalManager {
-  private sessionApprovedActions: Permission[] = [];
+  private sessionApprovedActions: SessionPermission[] = [];
   private persistCallback: PersistApprovalCallback | null = null;
-  private getPermanentApprovals: () => Permission[];
+  private getPermissions: () => PermissionsObject;
 
-  constructor(getPermanentApprovals: () => Permission[]) {
-    this.getPermanentApprovals = getPermanentApprovals;
+  constructor(getPermissions: () => PermissionsObject) {
+    this.getPermissions = getPermissions;
   }
 
   /**
@@ -152,11 +173,13 @@ export class ApprovalManager {
     );
     if (sessionApproved) return true;
 
-    // Check permanent approvals
-    const permanentApprovals = this.getPermanentApprovals();
-    const permanentApproved = permanentApprovals.some(
-      action => action.toolName === toolName && matchesPattern(toolName, pattern, action.pattern)
-    );
+    // Check permanent approvals (Claude Code format: "ToolName(pattern)")
+    const permissions = this.getPermissions();
+    const permanentApproved = permissions.allow.some((permString) => {
+      const parsed = parsePermissionString(permString);
+      if (!parsed) return false;
+      return parsed.toolName === toolName && matchesPattern(toolName, pattern, parsed.pattern);
+    });
     return permanentApproved;
   }
 
@@ -169,18 +192,18 @@ export class ApprovalManager {
     scope: 'session' | 'always'
   ): Promise<void> {
     const pattern = getActionPattern(toolName, input);
-    const action: Permission = {
-      toolName,
-      pattern,
-      approvedAt: Date.now(),
-      scope,
-    };
 
     if (scope === 'session') {
-      this.sessionApprovedActions.push(action);
+      const sessionAction: SessionPermission = {
+        toolName,
+        pattern,
+        approvedAt: Date.now(),
+      };
+      this.sessionApprovedActions.push(sessionAction);
     } else {
       if (this.persistCallback) {
-        await this.persistCallback(action);
+        const permString = formatPermissionString(toolName, pattern);
+        await this.persistCallback(permString);
       }
     }
   }
@@ -195,7 +218,7 @@ export class ApprovalManager {
   /**
    * Get session-scoped approvals (for testing/debugging).
    */
-  getSessionApprovals(): Permission[] {
+  getSessionApprovals(): SessionPermission[] {
     return [...this.sessionApprovedActions];
   }
 }
